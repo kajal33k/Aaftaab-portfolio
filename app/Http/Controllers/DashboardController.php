@@ -8,7 +8,9 @@ use App\Models\HomePageSetting;
 use App\Models\ShortClip;
 use App\Models\Song;
 use App\Models\Testimonial;
+use App\Services\YouTubeService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class DashboardController extends Controller
 {
@@ -126,41 +128,51 @@ class DashboardController extends Controller
 
     public function fetchYoutube(Request $request)
     {
-        $youtube_url = $request->input('youtube_url');
-        
-        if (!$youtube_url) {
-            return response()->json(['success' => false, 'message' => 'YouTube URL required']);
-        }
+        $validated = $request->validate([
+            'youtube_url' => ['required', 'string', 'max:255'],
+            'song_title' => ['nullable', 'string', 'max:255'],
+        ]);
 
         try {
-            $youtubeService = new \App\Services\YouTubeService();
-            $metadata = $youtubeService->extractMetadata($youtube_url);
+            $youtubeService = new YouTubeService();
+            $metadata = $youtubeService->extractMetadata($validated['youtube_url']);
             
             if (!$metadata) {
-                return response()->json(['success' => false, 'message' => 'Could not extract YouTube metadata']);
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Please enter a valid YouTube URL, short URL, Shorts URL, embed URL, or 11-character video ID.',
+                ], 422);
             }
 
-            // Create new song with YouTube metadata
+            $title = $validated['song_title'] ?: ($metadata['title'] ?? 'YouTube Video');
+
             $song = Song::create([
-                'title' => $metadata['title'] ?? 'New Song',
+                'title' => $title,
                 'category' => 'YouTube',
-                'song_url' => $youtube_url,
+                'song_url' => $metadata['watch_url'] ?? $validated['youtube_url'],
                 'image_url' => $metadata['thumbnail_url'] ?? '',
                 'youtube_video_id' => $metadata['video_id'] ?? null,
                 'youtube_thumbnail_url' => $metadata['thumbnail_url'] ?? null,
-                'youtube_title' => $metadata['title'] ?? null,
+                'youtube_title' => $metadata['title'] ?? $title,
             ]);
 
             return response()->json([
                 'success' => true,
-                'message' => 'Song added successfully!',
-                'song' => $song
+                'message' => 'Song added successfully.',
+                'metadata' => $metadata,
+                'song' => $song,
+                'api_key_configured' => $youtubeService->hasApiKey(),
             ]);
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            Log::error('Dashboard YouTube fetch failed.', [
+                'message' => $e->getMessage(),
+                'youtube_url' => $validated['youtube_url'] ?? null,
+            ]);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Error: ' . $e->getMessage()
-            ]);
+                'message' => 'Unable to fetch this video right now. Please try again in a moment.',
+            ], 500);
         }
     }
 }

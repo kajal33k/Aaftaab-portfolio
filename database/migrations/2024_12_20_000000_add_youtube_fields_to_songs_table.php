@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up()
     {
+        if (!Schema::hasTable('songs')) {
+            return;
+        }
+
         // Check if columns don't exist before adding them
         if (!Schema::hasColumn('songs', 'youtube_video_id')) {
             Schema::table('songs', function (Blueprint $table) {
@@ -20,8 +24,14 @@ return new class extends Migration
 
     public function down()
     {
+        if (!Schema::hasTable('songs')) {
+            return;
+        }
+
         Schema::table('songs', function (Blueprint $table) {
-            $table->dropColumn(['youtube_video_id', 'youtube_thumbnail_url', 'youtube_title']);
+            if (Schema::hasColumn('songs', 'youtube_video_id')) {
+                $table->dropColumn(['youtube_video_id', 'youtube_thumbnail_url', 'youtube_title']);
+            }
         });
     }
 };

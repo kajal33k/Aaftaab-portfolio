@@ -256,7 +256,10 @@
                                     <p class="text-xs text-gray-400 mt-1">Manage songs with YouTube integration</p>
                                 </div>
                             </div>
-                            <button type="button" onclick="document.getElementById('youtube-modal').classList.remove('hidden')" class="rounded-lg bg-red-600 hover:bg-red-700 px-4 py-2 text-sm font-bold text-white transition shadow-lg">+ Fetch from YouTube</button>
+                            <button type="button" onclick="openYouTubeModal()" class="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-red-600/20 transition hover:bg-red-700">
+                                <span class="text-base leading-none">+</span>
+                                Fetch from YouTube
+                            </button>
                         </div>
                         <div class="space-y-4">
                             @foreach($songs as $index => $song)
@@ -370,27 +373,51 @@
             </main>
 
             <!-- YouTube Fetch Modal -->
-            <div id="youtube-modal" class="hidden fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
-                <div class="rounded-xl border-2 border-red-600 bg-black p-8 max-w-md w-full shadow-2xl shadow-red-600/50">
+            <div id="youtube-modal" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/85 p-4 backdrop-blur-sm">
+                <div class="w-full max-w-2xl overflow-hidden rounded-xl border border-red-600/40 bg-[#070707] shadow-2xl shadow-red-600/20">
                     <div class="flex items-center gap-3 mb-6">
                         <div class="w-10 h-10 rounded-lg bg-red-600 flex items-center justify-center">
                             <span class="text-xl">📺</span>
                         </div>
                         <h3 class="text-2xl font-black text-yellow-400">Fetch from YouTube</h3>
                     </div>
-                    <form onsubmit="fetchYouTubeSong(event)" class="space-y-4">
+                    <form onsubmit="fetchYouTubeSong(event)" class="space-y-5 p-6">
                         <div>
                             <label class="block text-sm font-bold text-yellow-400 uppercase mb-2">YouTube URL or Video ID</label>
-                            <input type="text" id="youtube-url" placeholder="Paste YouTube URL or Video ID" class="w-full rounded-lg border-2 border-red-600/50 bg-black/80 px-4 py-3 text-white focus:border-yellow-400 focus:outline-none" required />
+                            <input type="text" id="youtube-url" placeholder="https://youtu.be/dQw4w9WgXcQ" class="w-full rounded-lg border border-red-600/50 bg-black px-4 py-3 text-white outline-none transition placeholder:text-gray-600 focus:border-yellow-400 focus:ring-4 focus:ring-yellow-400/10" required />
                         </div>
                         <div>
                             <label class="block text-sm font-bold text-yellow-400 uppercase mb-2">Song Title (Optional)</label>
-                            <input type="text" id="song-title" placeholder="Leave empty to auto-fetch" class="w-full rounded-lg border-2 border-red-600/50 bg-black/80 px-4 py-3 text-white focus:border-yellow-400 focus:outline-none" />
+                            <input type="text" id="song-title" placeholder="Optional. Leave empty to use YouTube title." class="w-full rounded-lg border border-red-600/50 bg-black px-4 py-3 text-white outline-none transition placeholder:text-gray-600 focus:border-yellow-400 focus:ring-4 focus:ring-yellow-400/10" />
                         </div>
-                        <div id="youtube-status" class="hidden rounded-lg border border-yellow-500/50 bg-yellow-500/10 p-3 text-yellow-200 text-sm"></div>
+                        <div class="grid gap-3 sm:grid-cols-3">
+                            <div class="rounded-lg border border-white/10 bg-white/[0.03] p-4">
+                                <p class="text-xs uppercase tracking-wider text-gray-500">Metadata</p>
+                                <p class="mt-1 text-sm font-semibold text-white">Title, channel, stats</p>
+                            </div>
+                            <div class="rounded-lg border border-white/10 bg-white/[0.03] p-4">
+                                <p class="text-xs uppercase tracking-wider text-gray-500">Fallback</p>
+                                <p class="mt-1 text-sm font-semibold text-white">oEmbed + thumbnail</p>
+                            </div>
+                            <div class="rounded-lg border border-white/10 bg-white/[0.03] p-4">
+                                <p class="text-xs uppercase tracking-wider text-gray-500">Quota</p>
+                                <p class="mt-1 text-sm font-semibold text-white">10,000 units/day</p>
+                            </div>
+                        </div>
+                        <div id="youtube-preview" class="hidden overflow-hidden rounded-lg border border-white/10 bg-black/60">
+                            <div class="grid gap-0 sm:grid-cols-[180px_1fr]">
+                                <img id="youtube-preview-image" src="" alt="YouTube thumbnail preview" class="h-full min-h-32 w-full object-cover">
+                                <div class="p-4">
+                                    <p id="youtube-preview-title" class="text-base font-bold text-white"></p>
+                                    <p id="youtube-preview-channel" class="mt-2 text-sm text-gray-400"></p>
+                                    <p id="youtube-preview-meta" class="mt-3 text-xs uppercase tracking-wider text-yellow-400"></p>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="youtube-status" class="hidden rounded-lg border border-yellow-500/40 bg-yellow-500/10 p-4 text-sm text-yellow-100"></div>
                         <div class="flex gap-3">
-                            <button type="button" onclick="document.getElementById('youtube-modal').classList.add('hidden')" class="flex-1 rounded-lg border-2 border-red-600 text-red-400 px-4 py-3 font-bold transition hover:bg-red-600/10">Close</button>
-                            <button type="submit" class="flex-1 rounded-lg bg-red-600 hover:bg-red-700 px-4 py-3 font-bold text-white transition">Fetch</button>
+                            <button type="button" onclick="closeYouTubeModal()" class="flex-1 rounded-lg border border-red-600/70 px-4 py-3 font-bold text-red-300 transition hover:bg-red-600/10">Close</button>
+                            <button id="youtube-submit" type="submit" class="flex-1 rounded-lg bg-red-600 px-4 py-3 font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60">Fetch Metadata</button>
                         </div>
                     </form>
                 </div>
@@ -398,6 +425,16 @@
         </div>
 
         <script>
+            function openYouTubeModal() {
+                document.getElementById('youtube-modal').classList.remove('hidden');
+                document.getElementById('youtube-modal').classList.add('flex');
+            }
+
+            function closeYouTubeModal() {
+                document.getElementById('youtube-modal').classList.add('hidden');
+                document.getElementById('youtube-modal').classList.remove('flex');
+            }
+
             function fetchYouTubeSong(e) {
                 e.preventDefault();
                 const url = document.getElementById('youtube-url').value;
@@ -424,6 +461,64 @@
                 })
                 .catch(err => {
                     statusDiv.innerHTML = '✗ Error: ' + err.message;
+                });
+            }
+
+            function fetchYouTubeSong(e) {
+                e.preventDefault();
+
+                const url = document.getElementById('youtube-url').value;
+                const title = document.getElementById('song-title').value;
+                const statusDiv = document.getElementById('youtube-status');
+                const preview = document.getElementById('youtube-preview');
+                const submitButton = document.getElementById('youtube-submit');
+
+                statusDiv.classList.remove('hidden');
+                statusDiv.className = 'rounded-lg border border-yellow-500/40 bg-yellow-500/10 p-4 text-sm text-yellow-100';
+                statusDiv.innerHTML = 'Fetching YouTube metadata...';
+                preview.classList.add('hidden');
+                submitButton.disabled = true;
+                submitButton.innerHTML = 'Fetching...';
+
+                fetch('{{ route("dashboard.fetch-youtube") }}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('input[name="_token"]').value
+                    },
+                    body: JSON.stringify({ youtube_url: url, song_title: title })
+                })
+                .then(async response => {
+                    const data = await response.json();
+
+                    if (!response.ok) {
+                        throw new Error(data.message || 'Failed to fetch metadata');
+                    }
+
+                    return data;
+                })
+                .then(data => {
+                    if (!data.success) {
+                        throw new Error(data.message || 'Failed to fetch metadata');
+                    }
+
+                    const metadata = data.metadata || {};
+                    document.getElementById('youtube-preview-image').src = metadata.thumbnail_url || '';
+                    document.getElementById('youtube-preview-title').innerHTML = data.song.title || metadata.title || 'YouTube Video';
+                    document.getElementById('youtube-preview-channel').innerHTML = metadata.channel || 'Channel metadata unavailable';
+                    document.getElementById('youtube-preview-meta').innerHTML = metadata.view_count ? `${Number(metadata.view_count).toLocaleString()} views` : (data.api_key_configured ? 'API metadata saved' : 'Fallback metadata saved');
+                    preview.classList.remove('hidden');
+                    statusDiv.className = 'rounded-lg border border-green-500/40 bg-green-500/10 p-4 text-sm text-green-100';
+                    statusDiv.innerHTML = 'Song saved. Refreshing the dashboard...';
+                    setTimeout(() => location.reload(), 1400);
+                })
+                .catch(err => {
+                    statusDiv.className = 'rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-100';
+                    statusDiv.innerHTML = err.message;
+                })
+                .finally(() => {
+                    submitButton.disabled = false;
+                    submitButton.innerHTML = 'Fetch Metadata';
                 });
             }
         </script>

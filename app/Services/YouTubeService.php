@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Throwable;
 
 class YouTubeService
 {
-    private $apiKey;
-    private $useApiKey;
+    private ?string $apiKey;
+    private bool $useApiKey;
 
     public function __construct()
     {
@@ -18,19 +20,18 @@ class YouTubeService
     /**
      * Extract YouTube video ID from URL or use as-is if already an ID
      */
-    private function extractVideoId($url)
+    public function extractVideoId(string $url): ?string
     {
+        $url = trim($url);
+
         // If it's already a video ID (11 characters, alphanumeric with - and _)
-        if (preg_match('/^[a-zA-Z0-9_-]{11}$/', trim($url))) {
-            return trim($url);
+        if (preg_match('/^[a-zA-Z0-9_-]{11}$/', $url)) {
+            return $url;
         }
 
         // Try various YouTube URL formats
         $patterns = [
-            '/youtu\.be\/([a-zA-Z0-9_-]{11})/',
-            '/youtube\.com\/watch\?v=([a-zA-Z0-9_-]{11})/',
-            '/youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/',
-            '/youtube\.com\/v\/([a-zA-Z0-9_-]{11})/',
+            '/(?:youtube\.com\/watch\?.*v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/v\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/',
         ];
 
         foreach ($patterns as $pattern) {
@@ -45,7 +46,7 @@ class YouTubeService
     /**
      * Get standard YouTube thumbnail URL
      */
-    private function getThumbnailUrl($videoId)
+    private function getThumbnailUrl(string $videoId): string
     {
         return "https://img.youtube.com/vi/{$videoId}/maxresdefault.jpg";
     }
@@ -53,7 +54,7 @@ class YouTubeService
     /**
      * Fetch metadata using YouTube Data API v3 (requires API key)
      */
-    private function fetchMetadataWithApi($videoId)
+    private function fetchMetadataWithApi(string $videoId): ?array
     {
         try {
             $response = Http::timeout(10)->get('https://www.googleapis.com/youtube/v3/videos', [
@@ -63,6 +64,12 @@ class YouTubeService
             ]);
 
             if (!$response->successful()) {
+                Log::warning('YouTube API request failed.', [
+                    'video_id' => $videoId,
+                    'status' => $response->status(),
+                    'body' => $response->json(),
+                ]);
+
                 return null;
             }
 
@@ -81,7 +88,11 @@ class YouTubeService
                 'video_id' => $videoId,
                 'title' => $snippet['title'] ?? 'YouTube Video',
                 'description' => $snippet['description'] ?? '',
-                'thumbnail_url' => $this->getThumbnailUrl($videoId),
+                'thumbnail_url' => $snippet['thumbnails']['maxres']['url']
+                    ?? $snippet['thumbnails']['high']['url']
+                    ?? $this->getThumbnailUrl($videoId),
+                'embed_url' => $this->getEmbedUrl($videoId),
+                'watch_url' => "https://www.youtube.com/watch?v={$videoId}",
                 'channel' => $snippet['channelTitle'] ?? '',
                 'channel_id' => $snippet['channelId'] ?? '',
                 'published_at' => $snippet['publishedAt'] ?? '',
@@ -92,8 +103,12 @@ class YouTubeService
                 'tags' => $snippet['tags'] ?? [],
                 'category_id' => $snippet['categoryId'] ?? '',
             ];
-        } catch (\Exception $e) {
-            \Log::error('YouTube API Error: ' . $e->getMessage());
+        } catch (Throwable $e) {
+            Log::error('YouTube API error.', [
+                'video_id' => $videoId,
+                'message' => $e->getMessage(),
+            ]);
+
             return null;
         }
     }
@@ -101,43 +116,59 @@ class YouTubeService
     /**
      * Fetch metadata using oEmbed (no API key needed)
      */
-    private function fetchMetadataWithOembed($videoId)
+    private function fetchMetadataWithOembed(string $videoId): array
     {
         try {
-            $oembedUrl = "https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={$videoId}&format=json";
-            
-            $response = @file_get_contents($oembedUrl);
-            
-            if ($response === false) {
-                return [
+            $response = Http::timeout(8)->get('https://www.youtube.com/oembed', [
+                'url' => "https://www.youtube.com/watch?v={$videoId}",
+                'format' => 'json',
+            ]);
+
+            if (!$response->successful()) {
+                Log::warning('YouTube oEmbed request failed.', [
                     'video_id' => $videoId,
-                    'thumbnail_url' => $this->getThumbnailUrl($videoId),
-                    'title' => 'YouTube Video',
-                ];
+                    'status' => $response->status(),
+                ]);
+
+                return $this->fallbackMetadata($videoId);
             }
 
-            $data = json_decode($response, true);
-            
-            if (!$data) {
-                return null;
-            }
+            $data = $response->json();
 
             return [
                 'video_id' => $videoId,
                 'title' => $data['title'] ?? 'YouTube Video',
-                'thumbnail_url' => $this->getThumbnailUrl($videoId),
+                'thumbnail_url' => $data['thumbnail_url'] ?? $this->getThumbnailUrl($videoId),
+                'embed_url' => $this->getEmbedUrl($videoId),
+                'watch_url' => "https://www.youtube.com/watch?v={$videoId}",
                 'channel' => $data['author_name'] ?? '',
             ];
-        } catch (\Exception $e) {
-            return null;
+        } catch (Throwable $e) {
+            Log::error('YouTube oEmbed error.', [
+                'video_id' => $videoId,
+                'message' => $e->getMessage(),
+            ]);
+
+            return $this->fallbackMetadata($videoId);
         }
+    }
+
+    private function fallbackMetadata(string $videoId): array
+    {
+        return [
+            'video_id' => $videoId,
+            'title' => 'YouTube Video',
+            'thumbnail_url' => $this->getThumbnailUrl($videoId),
+            'embed_url' => $this->getEmbedUrl($videoId),
+            'watch_url' => "https://www.youtube.com/watch?v={$videoId}",
+        ];
     }
 
     /**
      * Extract metadata from YouTube URL
      * Uses API key if available, falls back to oEmbed
      */
-    public function extractMetadata($youtubeUrl)
+    public function extractMetadata(string $youtubeUrl): ?array
     {
         $videoId = $this->extractVideoId($youtubeUrl);
         
@@ -160,7 +191,7 @@ class YouTubeService
     /**
      * Get embed URL from video ID
      */
-    public function getEmbedUrl($videoId)
+    public function getEmbedUrl(string $videoId): string
     {
         return "https://www.youtube.com/embed/{$videoId}";
     }
@@ -168,7 +199,7 @@ class YouTubeService
     /**
      * Verify if a URL is a valid YouTube URL
      */
-    public function isValidYouTubeUrl($url)
+    public function isValidYouTubeUrl(string $url): bool
     {
         return $this->extractVideoId($url) !== null;
     }
@@ -176,7 +207,7 @@ class YouTubeService
     /**
      * Check if API key is configured
      */
-    public function hasApiKey()
+    public function hasApiKey(): bool
     {
         return $this->useApiKey;
     }
